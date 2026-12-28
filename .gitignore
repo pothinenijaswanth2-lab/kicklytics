@@ -1,0 +1,17 @@
+.venv/
+__pycache__/
+*.pyc
+.pytest_cache/
+.DS_Store
+outputs/
+
+# Never commit recordings, body-position data, labels or trained models
+*.npz
+*.npy
+*.pkl
+*.csv
+*.task
+*.mp4
+*.mov
+*.avi
+*.zip
