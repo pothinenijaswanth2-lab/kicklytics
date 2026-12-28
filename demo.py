@@ -73,8 +73,8 @@ def play():
     events = [dict(k, type=kind) for k, (kind, _) in zip(kicks, names)]
     stats, window, card = Stats(), Window(), None
     count = {k: dict(left=0, right=0) for k in KINDS}
-    back = np.full((H, W, 3), (38, 33, 29), np.uint8)
-    cv2.line(back, (0, 548), (W, 548), (70, 62, 56), 2)
+    back = np.full((H, W, 3), (46, 39, 36), np.uint8)
+    cv2.line(back, (0, 548), (W, 548), (90, 80, 74), 2)
     for ms, image, points in zip(t, poses, world):
         stats.feed(ms, image, points, seen)
         new = None

@@ -13,15 +13,20 @@ from . import stats as kick_stats
 
 W, H = 1280, 720
 CAMERA_MAX = 560            # widest the camera picture may be; the panel needs the rest
-BACK, LINE = (17, 20, 27), (48, 54, 66)
+BACK, STRIP, LINE = (22, 24, 29), (36, 39, 46), (52, 56, 65)       # same dark as the website
 TEXT, SOFT = (242, 244, 248), (152, 161, 177)
 LEG = dict(left=(92, 160, 255), right=(255, 98, 88))
-NOTE = (255, 208, 92)
-FONTS = ('/System/Library/Fonts/HelveticaNeue.ttc', 'C:/Windows/Fonts/segoeui.ttf',
-         '/usr/share/fonts/truetype/dejavu/DejaVuSans.ttf')
-BOLD = {'/System/Library/Fonts/HelveticaNeue.ttc': 1, 'C:/Windows/Fonts/segoeui.ttf': 'C:/Windows/Fonts/segoeuib.ttf',
+NOTE = (255, 198, 41)
+# The website's fonts first, then what Windows and Linux have
+FONTS = ('/System/Library/Fonts/Avenir Next.ttc', '/System/Library/Fonts/HelveticaNeue.ttc',
+         'C:/Windows/Fonts/segoeui.ttf', '/usr/share/fonts/truetype/dejavu/DejaVuSans.ttf')
+REGULAR = {'/System/Library/Fonts/Avenir Next.ttc': 5}
+BOLD = {'/System/Library/Fonts/Avenir Next.ttc': 2, '/System/Library/Fonts/HelveticaNeue.ttc': 1,
+        'C:/Windows/Fonts/segoeui.ttf': 'C:/Windows/Fonts/segoeuib.ttf',
         '/usr/share/fonts/truetype/dejavu/DejaVuSans.ttf': '/usr/share/fonts/truetype/dejavu/DejaVuSans-Bold.ttf'}
+TITLE = (('/System/Library/Fonts/Avenir Next Condensed.ttc', 8), ('C:/Windows/Fonts/bahnschrift.ttf', 0))    # website headings
 _fonts = {}
+LOGO = Image.open(Path(__file__).with_name('logo.png')).convert('RGBA').resize((52, 52), Image.LANCZOS)
 
 BODY = ((11, 12), (11, 23), (12, 24), (23, 24), (11, 13), (13, 15), (12, 14), (14, 16))
 LEGS = dict(left=((23, 25), (25, 27), (27, 29), (29, 31), (27, 31)),
@@ -33,7 +38,7 @@ def font(size, bold=False):
         made = None
         for path in FONTS:
             if Path(path).is_file():
-                pick = BOLD[path] if bold else 0
+                pick = BOLD[path] if bold else REGULAR.get(path, 0)
                 try:
                     made = (ImageFont.truetype(pick, size) if isinstance(pick, str)
                             else ImageFont.truetype(path, size, index=pick))
@@ -42,6 +47,21 @@ def font(size, bold=False):
                     continue
         _fonts[size, bold] = made or ImageFont.load_default(size)
     return _fonts[size, bold]
+
+
+def title(size):
+    """The website's heavy condensed heading font, or plain bold where it isn't installed."""
+    if ('title', size) not in _fonts:
+        made = None
+        for path, pick in TITLE:
+            if Path(path).is_file():
+                try:
+                    made = ImageFont.truetype(path, size, index=pick)
+                    break
+                except OSError:
+                    continue
+        _fonts['title', size] = made or font(size * 4 // 5, True)
+    return _fonts['title', size]
 
 
 def camera(frame, image, vis):
@@ -55,13 +75,16 @@ def camera(frame, image, vis):
         if not np.isfinite(image[j]).all() or not vis[j] >= kick_stats.SEEN:
             return None
         return round(size[0] - 1 - image[j, 0] * scale), round(image[j, 1] * scale)
+    joints = set()
     for color, bones, thick in ((TEXT, BODY, 2), (LEG['left'], LEGS['left'], 4), (LEG['right'], LEGS['right'], 4)):
         for a, b in bones:
             p, q = spot(a), spot(b)
             if p and q:
                 cv2.line(view, p, q, color[::-1], thick, cv2.LINE_AA)
-                for point in (p, q):
-                    cv2.circle(view, point, thick, color[::-1], -1, cv2.LINE_AA)
+                joints |= {p, q}
+    for point in joints:                                    # white dots with a dark ring, as on the website
+        cv2.circle(view, point, 6, BACK[::-1], -1, cv2.LINE_AA)
+        cv2.circle(view, point, 4, TEXT[::-1], -1, cv2.LINE_AA)
     out = np.full((H, size[0], 3), BACK[::-1], np.uint8)
     top = (H - size[1]) // 2
     out[top:top + size[1]] = view
@@ -82,59 +105,60 @@ def wrap(draw, text, face, width):
 def panel(width, card, count, status):
     img = Image.new('RGB', (width, H), BACK)
     d = ImageDraw.Draw(img)
-    x, right = 36, width - 36
-    d.text((x, 28), 'Kicklytics', font=font(22, True), fill=TEXT)
-    d.text((right, 30), status, font=font(19), fill=SOFT if status == 'Ready' else NOTE, anchor='ra')
+    x, right = 40, width - 40
+    third = (right - x) // 3
+    img.paste(LOGO, (x, 24), LOGO)
+    d.text((x + 64, 50), 'Kicklytics', font=font(27, True), fill=TEXT, anchor='lm')
+    d.text((right, 50), status, font=font(18), fill=SOFT if status == 'Ready' else NOTE, anchor='rm')
 
     if card is None:
-        d.text((x, 214), 'Throw a kick', font=font(68, True), fill=TEXT)
-        d.text((x, 306), 'Front, side, roundhouse or hook. Left or right leg.', font=font(23), fill=SOFT)
+        d.text((x - 3, 330), 'THROW A KICK', font=title(104), fill=TEXT, anchor='ls')
+        d.text((x, 362), 'Front, side, roundhouse or hook. Left or right leg.', font=font(23), fill=SOFT)
     else:
         m = card['measures']
-        d.text((x, 78), card['kind'].capitalize(), font=font(84, True), fill=TEXT)
-        d.text((x + 3, 180), f"{card['leg'].capitalize()} leg", font=font(32, True), fill=LEG[card['leg']])
+        d.text((x - 3, 184), card['kind'].upper(), font=title(108), fill=NOTE, anchor='ls')
+        d.text((x, 222), f"{card['leg'].capitalize()} leg", font=font(28, True), fill=LEG[card['leg']], anchor='ls')
+        d.line((x, 246, right, 246), fill=LINE, width=1)
 
-        def stat(left, y, label, value, detail):
-            d.text((left, y), label, font=font(18), fill=SOFT)
+        def stat(column, y, label, value, detail=''):
+            at = x + column * third
+            d.text((at, y), label, font=font(18), fill=SOFT, anchor='ls')
             if value is None:
-                d.text((left, y + 27), 'Not clear', font=font(32), fill=SOFT)
+                d.text((at, y + 41), 'Not clear', font=font(28), fill=SOFT, anchor='ls')
                 return
-            d.text((left, y + 22), value, font=font(38, True), fill=TEXT)
-            d.text((left, y + 69), detail, font=font(18), fill=SOFT)
+            size = 38
+            while size > 20 and d.textlength(value, font=font(size, True)) > third - 16:
+                size -= 2
+            d.text((at, y + 42), value, font=font(size, True), fill=TEXT, anchor='ls')
+            d.text((at, y + 67), detail, font=font(17), fill=SOFT, anchor='ls')
 
-        d.line((x, 236, right, 236), fill=LINE, width=1)
-        d.text((x, 250), 'Knee angle', font=font(18), fill=SOFT)
-        third = (right - x) // 3
-        for n, (key, label) in enumerate((('bent', 'knee lift'), ('reach', 'full reach'), ('back', 'pull back'))):
-            v, at = m[key], x + n * third
-            if v is None:
-                d.text((at, 278), 'Not clear', font=font(32), fill=SOFT)
-            else:
-                d.text((at, 272), f'{5 * round(v / 5)}°', font=font(38, True), fill=TEXT)
-            d.text((at, 319), label, font=font(18), fill=SOFT)
+        for n, (key, label) in enumerate((('bent', 'Knee at lift'), ('reach', 'Knee at full reach'),
+                                          ('back', 'Knee at pull back'))):
+            stat(n, 282, label, None if m[key] is None else f'{5 * round(m[key] / 5)}°')
         words = kick_stats.height_words(m)
-        d.line((x, 354, right, 354), fill=LINE, width=1)
-        stat(x, 368, 'Kick height', words and words.capitalize(), f"{m['height']}% of hip height")
-        d.line((x, 472, right, 472), fill=LINE, width=1)
-        parts = ('' if m['rise_s'] is None else f"{m['rise_s']:.1f} s out, {m['return_s']:.1f} s back")
-        stat(x + (right - x) * 50 // 100, 368, 'Time', m['total_s'] and f"{m['total_s']:.1f} s", parts)
-        stat(x + (right - x) * 78 // 100, 368, 'Foot speed', m['speed'] and f"{m['speed']:.1f}", 'torso lengths/s')
+        parts = '' if m['rise_s'] is None else f"{m['rise_s']:.1f} s out, {m['return_s']:.1f} s back"
+        stat(0, 370, 'Kick height', words and words.capitalize(), f"{m['height']}% of hip height")
+        stat(1, 370, 'Time', m['total_s'] and f"{m['total_s']:.1f} s", parts)
+        stat(2, 370, 'Foot speed', m['speed'] and f"{m['speed']:.1f}", 'torso lengths/s')
 
-        y = 490
+        y = top = 470
         for note in card['notes']:
-            for part in wrap(d, note, font(25), right - x):
-                d.text((x, y), part, font=font(25), fill=NOTE)
-                y += 32
-            y += 6
+            for part in wrap(d, note, font(23), right - x - 22):
+                d.text((x + 22, y), part, font=font(23), fill=TEXT)
+                y += 31
+            y += 8
+        if card['notes']:
+            d.rectangle((x, top + 2, x + 4, y - 10), fill=NOTE)
 
-    d.line((x, 624, right, 624), fill=LINE, width=1)
+    d.rectangle((0, 628, width, H), fill=STRIP)
     step = (right - x) // 4
     for n, (kind, legs) in enumerate(count.items()):
         at = x + n * step
-        d.text((at, 638), kind.capitalize(), font=font(18), fill=SOFT)
+        latest = card is not None and card['kind'] == kind
+        d.text((at, 659), kind.capitalize(), font=font(18, latest), fill=TEXT if latest else SOFT, anchor='ls')
         for leg, dx in (('left', 0), ('right', 62)):
-            d.text((at + dx, 662), leg[0].upper(), font=font(18), fill=LEG[leg])
-            d.text((at + dx + 17, 656), str(legs[leg]), font=font(26, True), fill=TEXT)
+            d.text((at + dx, 695), leg[0].upper(), font=font(18, True), fill=LEG[leg], anchor='ls')
+            d.text((at + dx + 18, 695), str(legs[leg]), font=font(26, True), fill=TEXT, anchor='ls')
     return cv2.cvtColor(np.asarray(img), cv2.COLOR_RGB2BGR)
 
 
