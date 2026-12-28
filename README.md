@@ -3,7 +3,7 @@
 One ordinary camera names your taekwondo kick and which leg threw it, live, then shows a few stats and a short
 note on what to work on. It knows four kicks: **front, side, roundhouse and hook**.
 
-Built by **Jaswanth Pothineni** and **Sourish Varma Nampalli**, co-developers, for ConstructEd 2026.
+Built by **Jaswanth Pothineni**, lead developer, and **Sourish Varma Nampalli**, assistant developer, for ConstructEd 2026.
 
 ![The demo: a stick figure on the left, stats and notes on the right](docs/demo.png)
 
