@@ -92,7 +92,9 @@ def test_comparison_waits_for_three_earlier_kicks_of_the_same_leg():
     assert '1 more right front kick ' in kick_stats.notes(slow, 'front', 'right', [usual] * 2)[0]
     said = ' '.join(kick_stats.notes(slow, 'front', 'right', [usual] * 3))
     assert 'Slower' in said and 'usual right front kick' in said
-    assert 'Nothing stood out' in kick_stats.notes(usual, 'front', 'right', [usual] * 3)[0]
+    same = kick_stats.notes(usual, 'front', 'right', [usual] * 3)
+    assert same[0].startswith(('Consistent', 'Nothing stood out')) and same[0].tone in ('good', 'info')
+    assert 'fix' in [n.tone for n in kick_stats.notes(slow, 'front', 'right', [usual] * 3)]
 
 
 def test_height_note_needs_picture_and_3d_to_move_the_same_way():
@@ -123,3 +125,13 @@ def test_window_fits_every_card_for_upright_and_sideways_cameras():
                 assert view.shape == (720, 1280, 3) and not frame.any()
     assert kick_window.Window().draw(frame, np.full((33, 2), np.nan), np.full(33, np.nan), None, count,
                                      'Step into view').shape == (720, 1280, 3)
+
+
+def test_better_is_green_and_worse_is_red_and_both_come_from_the_numbers():
+    usual = dict(leg_seen=True, no_fold=False, no_pull_back=False, bent=80, reach=160, back=80, height=100, height_3d=100,
+                 rise_s=.3, return_s=.4, total_s=.7, speed=5.)
+    note = lambda **k: kick_stats.notes(dict(usual, **k), 'front', 'right', [usual] * 3)  # noqa: E731
+    assert [(n.tone, '6.0, usually 5.0' in n) for n in note(speed=6.)] == [('good', True)]
+    assert [(n.tone, '80% of hip height, usually 100%' in n) for n in note(height=80, height_3d=80)] == [('fix', True)]
+    assert [n.tone for n in note(speed=6., return_s=.9)] == ['good', 'fix']
+    assert [n.tone for n in note(speed=5.2)] == ['good'] and 'Consistent' in note(speed=5.2)[0]

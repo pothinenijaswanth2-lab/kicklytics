@@ -17,6 +17,7 @@ BACK, STRIP, LINE = (22, 24, 29), (36, 39, 46), (52, 56, 65)       # same dark a
 TEXT, SOFT = (242, 244, 248), (152, 161, 177)
 LEG = dict(left=(92, 160, 255), right=(255, 98, 88))
 NOTE = (255, 198, 41)
+TONE = dict(good=(74, 208, 122), fix=(255, 98, 88), info=NOTE)      # what went well, what to work on, other
 # The website's fonts first, then what Windows and Linux have
 FONTS = ('/System/Library/Fonts/Avenir Next.ttc', '/System/Library/Fonts/HelveticaNeue.ttc',
          'C:/Windows/Fonts/segoeui.ttf', '/usr/share/fonts/truetype/dejavu/DejaVuSans.ttf')
@@ -141,14 +142,14 @@ def panel(width, card, count, status):
         stat(1, 370, 'Time', m['total_s'] and f"{m['total_s']:.1f} s", parts)
         stat(2, 370, 'Foot speed', m['speed'] and f"{m['speed']:.1f}", 'torso lengths/s')
 
-        y = top = 470
+        y = 470
         for note in card['notes']:
+            top, color = y, TONE[getattr(note, 'tone', 'info')]
             for part in wrap(d, note, font(23), right - x - 22):
-                d.text((x + 22, y), part, font=font(23), fill=TEXT)
+                d.text((x + 22, y), part, font=font(23), fill=color)
                 y += 31
-            y += 8
-        if card['notes']:
-            d.rectangle((x, top + 2, x + 4, y - 10), fill=NOTE)
+            d.rectangle((x, top + 2, x + 4, y - 3), fill=color)
+            y += 10
 
     d.rectangle((0, 628, width, H), fill=STRIP)
     step = (right - x) // 4

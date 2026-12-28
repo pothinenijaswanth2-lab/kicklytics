@@ -19,7 +19,8 @@ STRAIGHT = 130      # degrees: a knee that never bent past this, in both angles,
 SEEN = .5           # MediaPipe visibility for hip, knee and ankle
 GAP = 150           # ms: longer holes in the video make timing unreliable
 BEFORE = 3          # earlier clear kicks needed before comparing
-HEIGHT_DIFF = 20    # percent of hip height that counts as a noticeable change
+HEIGHT_DIFF = 10    # percent of hip height that counts as a change
+SPEED_DIFF = .1     # 10 percent faster or slower foot counts as a change
 TIME_DIFF = .25     # 25 percent slower counts as a noticeable change
 KNEE_DIFF = 20      # degrees
 
@@ -148,47 +149,67 @@ def height_words(m):
     return 'knee or lower'
 
 
+class Note(str):
+    """A note with a tone: 'good' is shown green, 'fix' red, 'info' yellow."""
+    tone = 'info'
+
+    def __new__(cls, text, tone='info'):
+        note = super().__new__(cls, text)
+        note.tone = tone
+        return note
+
+
 def notes(m, kind, leg, earlier):
     """At most two short lines. Every one must rest on something the camera saw."""
-    out = []
+    good, fix = [], []
     finish = 'the hook' if kind == 'hook' else 'the kick'
     if not m['leg_seen']:
-        return ['Camera lost part of your kicking leg. Keep your whole body in view.']
+        return [Note('Camera lost part of your kicking leg. Keep your whole body in view.')]
     if m['no_pull_back']:
-        out.append(f'Leg stayed nearly straight after {finish}. Pull your heel back before you set it down.')
+        fix.append(f'Leg stayed nearly straight after {finish}. Pull your heel back before you set it down.')
     if m['no_fold']:
-        out.append('Leg went up nearly straight. Lift with a bent knee first, then extend.')
+        fix.append('Leg went up nearly straight. Lift with a bent knee first, then extend.')
     name = f'{leg} {kind} kick'
 
     def usual(key):
         values = [e[key] for e in earlier if e.get(key) is not None]
         return median(values) if m.get(key) is not None and len(values) >= BEFORE else None
 
-    typical, typical_3d = usual('height'), usual('height_3d')
-    if typical is not None and typical_3d is not None:
-        d, d3 = m['height'] - typical, m['height_3d'] - typical_3d
-        if abs(d) >= HEIGHT_DIFF and d * d3 > 0:
-            out.append(f'Foot went {"higher" if d > 0 else "lower"} than your usual {name}.')
     typical = usual('return_s')
     if typical and m['return_s'] > typical * (1 + TIME_DIFF) and m['return_s'] - typical >= .1:
-        out.append(f'Slower coming back than your usual {name}. Snap the leg back.')
+        fix.append(f'Slower coming back than your usual {name}. Snap the leg back.')
     typical = usual('rise_s')
     if typical and m['rise_s'] > typical * (1 + TIME_DIFF) and m['rise_s'] - typical >= .1:
-        out.append(f'Slower going out than your usual {name}.')
+        fix.append(f'Slower going out than your usual {name}.')
+    height, typical_3d = usual('height'), usual('height_3d')
+    if height is not None and typical_3d is not None:
+        d, d3 = m['height'] - height, m['height_3d'] - typical_3d
+        if abs(d) >= HEIGHT_DIFF and d * d3 > 0:
+            (good if d > 0 else fix).append(f'Foot went {"higher" if d > 0 else "lower"} than your usual {name} '
+                                            f'({m["height"]}% of hip height, usually {height:.0f}%).')
+    speed = usual('speed')
+    if speed and abs(m['speed'] / speed - 1) >= SPEED_DIFF:
+        faster = m['speed'] > speed
+        (good if faster else fix).append(f'{"Faster" if faster else "Slower"} foot than your usual {name} '
+                                         f'({m["speed"]:.1f}, usually {speed:.1f}).')
     typical = usual('reach')
     if typical is not None and typical - m['reach'] >= KNEE_DIFF:
-        out.append(f'Leg stayed more bent at full reach than your usual {name}.')
+        fix.append(f'Leg stayed more bent at full reach than your usual {name}.')
     elif typical is not None and m['reach'] - typical >= KNEE_DIFF:
-        out.append(f'Leg got straighter at full reach than your usual {name}.')
-    if out:
-        return out[:2]
+        good.append(f'Leg got straighter at full reach than your usual {name}.')
+    if good or fix:         # one of each when there is one of each
+        picked = [(good[0], 'good'), (fix[0], 'fix')] if good and fix else (
+            [(n, 'good') for n in good] + [(n, 'fix') for n in fix])
+        return [Note(*n) for n in picked[:2]]
     if all(m[k] is None for k in ('reach', 'back', 'height')):
-        return ['Camera could not see this one well enough to give a note.']
+        return [Note('Camera could not see this one well enough to give a note.')]
     count = sum(e.get('height') is not None or e.get('return_s') is not None for e in earlier)
     if count < BEFORE:
         more = BEFORE - count
-        return [f'Throw {more} more {name}{"s" if more > 1 else ""} to start comparing.']
-    return [f'Nothing stood out against your earlier {name}s.']
+        return [Note(f'Throw {more} more {name}{"s" if more > 1 else ""} to start comparing.')]
+    if height is not None and typical_3d is not None and speed and abs(m['height'] - height) < HEIGHT_DIFF:
+        return [Note(f'Consistent: height and foot speed are close to your usual {name}.', 'good')]
+    return [Note(f'Nothing stood out against your earlier {name}s.')]
 
 
 def lines(card):
