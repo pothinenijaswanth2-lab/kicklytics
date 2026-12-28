@@ -178,6 +178,8 @@ def notes(m, kind, leg, earlier):
     typical = usual('return_s')
     if typical and m['return_s'] > typical * (1 + TIME_DIFF) and m['return_s'] - typical >= .1:
         fix.append(f'Slower coming back than your usual {name}. Snap the leg back.')
+    elif typical and m['return_s'] < typical * (1 - TIME_DIFF) and typical - m['return_s'] >= .1:
+        good.append(f'Faster coming back than your usual {name}.')
     typical = usual('rise_s')
     if typical and m['rise_s'] > typical * (1 + TIME_DIFF) and m['rise_s'] - typical >= .1:
         fix.append(f'Slower going out than your usual {name}.')

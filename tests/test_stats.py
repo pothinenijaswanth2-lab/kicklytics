@@ -135,3 +135,4 @@ def test_better_is_green_and_worse_is_red_and_both_come_from_the_numbers():
     assert [(n.tone, '80% of hip height, usually 100%' in n) for n in note(height=80, height_3d=80)] == [('fix', True)]
     assert [n.tone for n in note(speed=6., return_s=.9)] == ['good', 'fix']
     assert [n.tone for n in note(speed=5.2)] == ['good'] and 'Consistent' in note(speed=5.2)[0]
+    assert 'Faster coming back' in note(return_s=.2)[0] and note(return_s=.2)[0].tone == 'good'
