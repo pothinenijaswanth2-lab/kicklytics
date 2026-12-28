@@ -91,17 +91,17 @@ def test_comparison_waits_for_three_earlier_kicks_of_the_same_leg():
     usual, slow = kick_stats.measure(*kick(*GOOD)), kick_stats.measure(*kick(*GOOD, slow=2))
     assert '1 more right front kick ' in kick_stats.notes(slow, 'front', 'right', [usual] * 2)[0]
     said = ' '.join(kick_stats.notes(slow, 'front', 'right', [usual] * 3))
-    assert 'Slower' in said and 'usual right front kick' in said
+    assert 'Slow' in said and 'to start comparing' not in said
     same = kick_stats.notes(usual, 'front', 'right', [usual] * 3)
-    assert same[0].startswith(('Consistent', 'Nothing stood out')) and same[0].tone in ('good', 'info')
+    assert 'fix' not in [n.tone for n in same]
     assert 'fix' in [n.tone for n in kick_stats.notes(slow, 'front', 'right', [usual] * 3)]
 
 
 def test_height_note_needs_picture_and_3d_to_move_the_same_way():
     usual = dict(kick_stats.measure(*kick(*GOOD)), height=120, height_3d=120)
     low = dict(usual, height=80, height_3d=85)
-    assert 'lower' in kick_stats.notes(low, 'front', 'right', [usual] * 3)[0]
-    assert 'lower' not in ' '.join(kick_stats.notes(dict(low, height_3d=125), 'front', 'right', [usual] * 3))
+    assert 'Lower' in kick_stats.notes(low, 'front', 'right', [usual] * 3)[0]
+    assert 'Lower' not in ' '.join(kick_stats.notes(dict(low, height_3d=125), 'front', 'right', [usual] * 3))
 
 
 def test_visibility_is_read_beside_the_pose_points():
@@ -127,12 +127,16 @@ def test_window_fits_every_card_for_upright_and_sideways_cameras():
                                      'Step into view').shape == (720, 1280, 3)
 
 
-def test_better_is_green_and_worse_is_red_and_both_come_from_the_numbers():
+def test_better_is_green_and_worse_is_red_with_a_tip_from_the_measurements():
     usual = dict(leg_seen=True, no_fold=False, no_pull_back=False, bent=80, reach=160, back=80, height=100, height_3d=100,
                  rise_s=.3, return_s=.4, total_s=.7, speed=5.)
-    note = lambda **k: kick_stats.notes(dict(usual, **k), 'front', 'right', [usual] * 3)  # noqa: E731
-    assert [(n.tone, '6.0, usually 5.0' in n) for n in note(speed=6.)] == [('good', True)]
-    assert [(n.tone, '80% of hip height, usually 100%' in n) for n in note(height=80, height_3d=80)] == [('fix', True)]
-    assert [n.tone for n in note(speed=6., return_s=.9)] == ['good', 'fix']
-    assert [n.tone for n in note(speed=5.2)] == ['good'] and 'Consistent' in note(speed=5.2)[0]
-    assert 'Faster coming back' in note(return_s=.2)[0] and note(return_s=.2)[0].tone == 'good'
+
+    def note(**k):
+        return [(n.tone, str(n)) for n in kick_stats.notes(dict(usual, **k), 'front', 'right', [usual] * 3)]
+    for change, tone, tip in ((dict(speed=6.), 'good', 'Fast foot'), (dict(height=80, height_3d=80), 'fix', 'Lift your knee higher'),
+                              (dict(return_s=.2), 'good', 'Fast coming back'), (dict(back=95), 'fix', 'Pull your heel in'),
+                              (dict(bent=60), 'good', 'tight knee'), (dict(reach=130), 'fix', 'Straighten your knee'),
+                              (dict(speed=5.2), 'good', 'matched your usual')):
+        (got, text), = note(**change)
+        assert got == tone and tip in text, (change, got, text)
+    assert [tone for tone, _ in note(speed=6., return_s=.9)] == ['good', 'fix']

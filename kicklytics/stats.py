@@ -20,9 +20,12 @@ SEEN = .5           # MediaPipe visibility for hip, knee and ankle
 GAP = 150           # ms: longer holes in the video make timing unreliable
 BEFORE = 3          # earlier clear kicks needed before comparing
 HEIGHT_DIFF = 10    # percent of hip height that counts as a change
-SPEED_DIFF = .1     # 10 percent faster or slower foot counts as a change
-TIME_DIFF = .25     # 25 percent slower counts as a noticeable change
-KNEE_DIFF = 20      # degrees
+SPEED_DIFF = .1     # share faster or slower foot that counts as a change
+TOTAL_DIFF = .15    # share quicker or slower whole kick that counts as a change
+TIME_DIFF = .25     # share quicker or slower on the way out or back that counts as a change
+KNEE_DIFF = 20      # degrees at full reach
+FOLD_DIFF = 12      # degrees at the lift and the pull back
+OPEN = 140          # degrees: at full reach, a knee under this is described as still bent
 
 
 def knee_angles(points, leg):
@@ -160,58 +163,74 @@ class Note(str):
 
 
 def notes(m, kind, leg, earlier):
-    """At most two short lines. Every one must rest on something the camera saw."""
-    good, fix = [], []
-    finish = 'the hook' if kind == 'hook' else 'the kick'
+    """At most two short lines, the clearest first. Every one must rest on something the camera saw."""
     if not m['leg_seen']:
         return [Note('Camera lost part of your kicking leg. Keep your whole body in view.')]
+    found = []          # (how clear, tone, text)
+    finish = 'the hook' if kind == 'hook' else 'the kick'
     if m['no_pull_back']:
-        fix.append(f'Leg stayed nearly straight after {finish}. Pull your heel back before you set it down.')
+        found.append((99, 'fix', f'Leg stayed nearly straight after {finish}. Pull your heel back before you set it down.'))
     if m['no_fold']:
-        fix.append('Leg went up nearly straight. Lift with a bent knee first, then extend.')
-    name = f'{leg} {kind} kick'
+        found.append((98, 'fix', 'Leg went up nearly straight. Lift with a bent knee first, then extend.'))
 
     def usual(key):
         values = [e[key] for e in earlier if e.get(key) is not None]
         return median(values) if m.get(key) is not None and len(values) >= BEFORE else None
 
-    typical = usual('return_s')
-    if typical and m['return_s'] > typical * (1 + TIME_DIFF) and m['return_s'] - typical >= .1:
-        fix.append(f'Slower coming back than your usual {name}. Snap the leg back.')
-    elif typical and m['return_s'] < typical * (1 - TIME_DIFF) and typical - m['return_s'] >= .1:
-        good.append(f'Faster coming back than your usual {name}.')
-    typical = usual('rise_s')
-    if typical and m['rise_s'] > typical * (1 + TIME_DIFF) and m['rise_s'] - typical >= .1:
-        fix.append(f'Slower going out than your usual {name}.')
-    height, typical_3d = usual('height'), usual('height_3d')
-    if height is not None and typical_3d is not None:
-        d, d3 = m['height'] - height, m['height_3d'] - typical_3d
-        if abs(d) >= HEIGHT_DIFF and d * d3 > 0:
-            (good if d > 0 else fix).append(f'Foot went {"higher" if d > 0 else "lower"} than your usual {name} '
-                                            f'({m["height"]}% of hip height, usually {height:.0f}%).')
-    speed = usual('speed')
-    if speed and abs(m['speed'] / speed - 1) >= SPEED_DIFF:
-        faster = m['speed'] > speed
-        (good if faster else fix).append(f'{"Faster" if faster else "Slower"} foot than your usual {name} '
-                                         f'({m["speed"]:.1f}, usually {speed:.1f}).')
-    typical = usual('reach')
-    if typical is not None and typical - m['reach'] >= KNEE_DIFF:
-        fix.append(f'Leg stayed more bent at full reach than your usual {name}.')
-    elif typical is not None and m['reach'] - typical >= KNEE_DIFF:
-        good.append(f'Leg got straighter at full reach than your usual {name}.')
-    if good or fix:         # one of each when there is one of each
-        picked = [(good[0], 'good'), (fix[0], 'fix')] if good and fix else (
-            [(n, 'good') for n in good] + [(n, 'fix') for n in fix])
-        return [Note(*n) for n in picked[:2]]
-    if all(m[k] is None for k in ('reach', 'back', 'height')):
-        return [Note('Camera could not see this one well enough to give a note.')]
-    count = sum(e.get('height') is not None or e.get('return_s') is not None for e in earlier)
-    if count < BEFORE:
-        more = BEFORE - count
-        return [Note(f'Throw {more} more {name}{"s" if more > 1 else ""} to start comparing.')]
-    if height is not None and typical_3d is not None and speed and abs(m['height'] - height) < HEIGHT_DIFF:
-        return [Note(f'Consistent: height and foot speed are close to your usual {name}.', 'good')]
-    return [Note(f'Nothing stood out against your earlier {name}s.')]
+    def compare(key, limit, share, more, less, least=0):
+        """more and less are (tone, tip) for a clearly bigger or smaller number than usual."""
+        typical = usual(key)
+        if not typical:
+            return
+        gap = m[key] - typical
+        size = abs(gap) / (limit * typical if share else limit)
+        if size >= 1 and abs(gap) >= least:
+            found.append((size, *(more if gap > 0 else less)))
+
+    typical_3d = usual('height_3d')
+    if usual('height') is not None and typical_3d is not None and (
+            (m['height'] - usual('height')) * (m['height_3d'] - typical_3d) > 0):
+        compare('height', HEIGHT_DIFF, False, ('good', 'Good height, higher than your usual. Keep it up there.'),
+                ('fix', 'Lower than your usual. Lift your knee higher before you extend.'))
+    compare('speed', SPEED_DIFF, True, ('good', 'Fast foot, quicker than your usual. Keep that snap.'),
+            ('fix', 'Slower foot than your usual. Snap the kick out faster.'))
+    parts = len(found)
+    compare('return_s', TIME_DIFF, True, ('fix', 'Slow coming back. Snap your leg back right after the kick.'),
+            ('good', 'Fast coming back. Keep snapping the leg back like that.'), .1)
+    compare('rise_s', TIME_DIFF, True, ('fix', 'Slow going out. Drive your knee up faster.'),
+            ('good', 'Fast going out. Keep driving the knee up like that.'), .1)
+    if len(found) == parts:         # only mention the whole kick when neither half explains it
+        compare('total_s', TOTAL_DIFF, True, ('fix', 'Slow kick overall. Get out and back faster.'),
+                ('good', 'Quick kick, out and back faster than your usual.'), .08)
+    compare('bent', FOLD_DIFF, False, ('fix', 'Fold your knee tighter on the way up, before you extend.'),
+            ('good', 'Nice tight knee on the way up. Keep lifting it like that.'))
+    compare('back', FOLD_DIFF, False, ('fix', 'Pull your heel in tighter before you land.'),
+            ('good', 'Nice tight pull back before you land.'))
+    straighter = 'Straighten your knee more at the end of the kick.'
+    compare('reach', KNEE_DIFF, False, ('good', 'You straightened your leg more than usual. Keep extending like that.'),
+            ('fix', straighter))
+    if m['reach'] is not None and m['reach'] < OPEN and (usual('reach') is None or abs(m['reach'] - usual('reach')) < KNEE_DIFF):
+        found.append((1, 'fix', straighter))
+
+    found.sort(key=lambda f: -f[0])
+    good, fix = [f for f in found if f[1] == 'good'], [f for f in found if f[1] == 'fix']
+    picked = [good[0], fix[0]] if good and fix else found[:2]      # one of each when there is one of each
+    out = [Note(text, tone) for _, tone, text in picked]
+    if out and (len(out) == 2 or m['reach'] is not None):
+        return out
+    if m['reach'] is None and m['bent'] is None and m['back'] is None:
+        if m['height'] is None and not out:
+            return [Note('Camera could not see this one well enough to give a note.')]
+        out.append(Note('Camera could not see your knee clearly. Turn it toward the camera.'))
+    if len(out) < 2:
+        count = sum(e.get('height') is not None or e.get('return_s') is not None for e in earlier)
+        name = f'{leg} {kind} kick'
+        if count < BEFORE:
+            more = BEFORE - count
+            out.append(Note(f'Throw {more} more {name}{"s" if more > 1 else ""} to start comparing.'))
+        elif not out:
+            out.append(Note(f'This matched your usual {name}. Keep it steady.', 'good'))
+    return out
 
 
 def lines(card):

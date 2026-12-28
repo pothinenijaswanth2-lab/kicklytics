@@ -33,7 +33,7 @@ model, called C9. We left it out because it stores body-position data from our o
 - **Kick height** compared with your standing hip height
 - **Time**, from foot up to foot down
 - **Foot speed**, in torso lengths per second
-- **One or two notes**, like "Slower coming back than your usual right front kick. Snap the leg back."
+- **One or two notes**, like "Slow coming back. Snap your leg back right after the kick."
   Green is what went better than usual (or stayed consistent), red is what to work on.
 
 There are no grades. We don't have checked "ideal" numbers, so notes either describe a stage of the kick the camera
